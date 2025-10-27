@@ -10,12 +10,12 @@
 
 | STT | Họ và Tên | MSSV | Email | Đóng góp |
 |-----|-----------|------|-------|----------|
-| 1 | Nguyễn Văn A | 20IT001 | a@example.com | ... |
-| 2 | Trần Thị B | 20IT002 | b@example.com | ... |
-| 3 | Lê Văn C | 20IT003 | c@example.com | ... |
+| 1 | Nguyễn Thọ Đạt | B22DCCN198 | a@example.com | ... |
+| 2 | Trần Bá Lợi | B22DCCN510 | b@example.com | ... |
+| 3 | Nguyễn Hải Nam | B22DCCN558 | c@example.com | ... |
 
-**Tên nhóm:** Nhóm 01 – Lập trình mạng  
-**Chủ đề đã đăng ký:** (…)
+**Tên nhóm:** Nhóm 18 – Lập trình mạng  
+**Chủ đề đã đăng ký:** (T30: Network Security Protocols - TLS/SSL Implementation)
 
 ---
 
