@@ -1,0 +1,7 @@
+aiosqlite
+psutil
+pyautogui
+Pillow
+cryptography
+pynput
+tqdm
