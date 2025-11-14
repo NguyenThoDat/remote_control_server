@@ -8,16 +8,26 @@ from mss import mss
 from PIL import Image
 import io
 import base64
+import os
+import sys
+
+# Add parent directory (source) to sys.path so 'common' package can be imported
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+
 from common.protocol import create_message, parse_message
 from client.keylogger import KeyLogger
 from client.file_handler import list_files, read_file_chunked, write_file_chunked, delete_file
+from client.remote_control import RemoteController  # NEW
 
 SERVER_IP = "127.0.0.1"
-SERVER_PORT = 5050
-CLIENT_ID = "pc-001"
+SERVER_PORT = 54321
+CLIENT_ID = "pc-002"
 TOKEN = "secret123"
-keylogger = None  # Sẽ khởi tạo khi nhận lệnh
-upload_buffer = {}  # client_id -> [(chunk_id, data), ...]
+
+keylogger = None
+remote_controller = None  # NEW
+upload_buffer = {}
+
 
 def get_sysinfo():
     return {
@@ -28,6 +38,7 @@ def get_sysinfo():
         "disk": psutil.disk_usage('/').percent
     }
 
+
 def take_screenshot():
     with mss() as sct:
         monitor = sct.monitors[1]
@@ -37,6 +48,7 @@ def take_screenshot():
         pil_img.save(buf, format="PNG")
         return base64.b64encode(buf.getvalue()).decode('utf-8')
 
+
 def send_heartbeat(conn):
     while True:
         try:
@@ -45,6 +57,7 @@ def send_heartbeat(conn):
             time.sleep(10)
         except:
             break
+
 
 def receive_loop(conn):
     buffer = ""
@@ -64,10 +77,12 @@ def receive_loop(conn):
             break
     print("[CLIENT] Mất kết nối")
 
+
 def handle_command(msg: dict, conn):
-    global keylogger
+    global keylogger, remote_controller
     action = msg.get("action")
 
+    # ===== EXISTING COMMANDS (giữ nguyên) =====
     if action == "SYSINFO":
         info = get_sysinfo()
         resp = create_message("DATA", "SYSINFO", info, CLIENT_ID)
@@ -91,6 +106,7 @@ def handle_command(msg: dict, conn):
             keylogger.stop()
             keylogger = None
             print("[KEYLOGGER] Đã dừng ghi phím")
+
     elif action == "LIST_FILES":
         path = msg.get("data", {}).get("path", ".")
         result = list_files(path)
@@ -117,7 +133,6 @@ def handle_command(msg: dict, conn):
         if CLIENT_ID not in upload_buffer:
             upload_buffer[CLIENT_ID] = []
         upload_buffer[CLIENT_ID].append((chunk_id, data))
-        # Xác nhận
         conn.send(create_message("RESPONSE", "CHUNK_OK", {"chunk_id": chunk_id}, CLIENT_ID).encode('utf-8'))
 
     elif action == "UPLOAD_FINALIZE":
@@ -137,6 +152,67 @@ def handle_command(msg: dict, conn):
         resp = create_message("RESPONSE", "DELETE_DONE", result, CLIENT_ID)
         conn.send(resp.encode('utf-8'))
 
+    # ===== NEW COMMANDS: Remote Control & Streaming =====
+    elif action == "STREAM_START":
+        if remote_controller is None:
+            remote_controller = RemoteController(CLIENT_ID, conn.send)
+        
+        fps = msg.get("data", {}).get("fps", 3)
+        quality = msg.get("data", {}).get("quality", 40)
+        resolution = tuple(msg.get("data", {}).get("resolution", [800, 600]))
+        
+        result = remote_controller.start_streaming(fps, quality, resolution)
+        resp = create_message("RESPONSE", "STREAM_START", result, CLIENT_ID)
+        conn.send(resp.encode('utf-8'))
+
+    elif action == "STREAM_STOP":
+        if remote_controller:
+            result = remote_controller.stop_streaming()
+        else:
+            result = {"status": "error", "message": "Remote controller not initialized"}
+        resp = create_message("RESPONSE", "STREAM_STOP", result, CLIENT_ID)
+        conn.send(resp.encode('utf-8'))
+
+    elif action == "MOUSE_MOVE":
+        if remote_controller is None:
+            remote_controller = RemoteController(CLIENT_ID, conn.send)
+        
+        x = msg.get("data", {}).get("x", 0)
+        y = msg.get("data", {}).get("y", 0)
+        result = remote_controller.move_mouse(x, y)
+        resp = create_message("RESPONSE", "MOUSE_MOVE", result, CLIENT_ID)
+        conn.send(resp.encode('utf-8'))
+
+    elif action == "MOUSE_CLICK":
+        if remote_controller is None:
+            remote_controller = RemoteController(CLIENT_ID, conn.send)
+        
+        button = msg.get("data", {}).get("button", "left")
+        clicks = msg.get("data", {}).get("clicks", 1)
+        result = remote_controller.click_mouse(button, clicks)
+        resp = create_message("RESPONSE", "MOUSE_CLICK", result, CLIENT_ID)
+        conn.send(resp.encode('utf-8'))
+
+    elif action == "KEY_PRESS":
+        if remote_controller is None:
+            remote_controller = RemoteController(CLIENT_ID, conn.send)
+        
+        key = msg.get("data", {}).get("key", "")
+        result = remote_controller.press_key(key)
+        resp = create_message("RESPONSE", "KEY_PRESS", result, CLIENT_ID)
+        conn.send(resp.encode('utf-8'))
+
+    elif action == "KEY_TYPE":
+        if remote_controller is None:
+            remote_controller = RemoteController(CLIENT_ID, conn.send)
+        
+        text = msg.get("data", {}).get("text", "")
+        interval = msg.get("data", {}).get("interval", 0.05)
+        result = remote_controller.type_text(text, interval)
+        resp = create_message("RESPONSE", "KEY_TYPE", result, CLIENT_ID)
+        conn.send(resp.encode('utf-8'))
+
+
 def connect():
     client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     client.connect((SERVER_IP, SERVER_PORT))
@@ -151,6 +227,7 @@ def connect():
 
     # Nhận lệnh
     receive_loop(client)
+
 
 if __name__ == "__main__":
     connect()
